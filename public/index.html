@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UDP Raw Logs</title>
+    <style>
+        body {
+            font-family: monospace;
+            background: #1e1e1e;
+            color: #d4d4d4;
+            margin: 20px;
+        }
+        h1 { color: #569cd6; }
+        .controls {
+            margin-bottom: 10px;
+        }
+        #clearBtn {
+            background: #d16969;
+            color: white;
+            border: none;
+            padding: 5px 15px;
+            cursor: pointer;
+            font-size: 14px;
+            border-radius: 3px;
+        }
+        #clearBtn:hover {
+            background: #e08080;
+        }
+        #logs {
+            background: #252526;
+            border: 1px solid #3c3c3c;
+            padding: 15px;
+            max-height: 80vh;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .log-entry {
+            margin-bottom: 8px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #3c3c3c;
+        }
+        .timestamp { color: #6a9955; }
+        .source { color: #ce9178; }
+        .data { color: #dcdcaa; }
+    </style>
+</head>
+<body>
+    <h1>UDP Raw Logs</h1>
+    <div class="controls">
+        <button id="clearBtn">Clear All Logs</button>
+    </div>
+    <div id="logs">Waiting for data...</div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const logsDiv = document.getElementById('logs');
+        const clearBtn = document.getElementById('clearBtn');
+
+        const STORAGE_KEY = 'udpLogs';
+        const MAX_LOGS = 100;
+
+        // Array to hold all logs in memory (max 100)
+        let logs = [];
+
+        // Load from localStorage on page load
+        try {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored) {
+                logs = JSON.parse(stored);
+                // Ensure it's an array and slice if somehow larger (safety)
+                if (!Array.isArray(logs)) logs = [];
+                if (logs.length > MAX_LOGS) logs = logs.slice(0, MAX_LOGS);
+            }
+        } catch (e) {
+            console.error('Error loading logs from localStorage', e);
+            logs = [];
+        }
+
+        // Render all logs from the array
+        function renderAllLogs() {
+            if (logs.length === 0) {
+                logsDiv.innerHTML = 'No logs yet.';
+                return;
+            }
+            logsDiv.innerHTML = '';
+            logs.forEach(entry => {
+                appendLogToDOM(entry);
+            });
+            // Auto-scroll to bottom
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+        }
+
+        // Append a single log entry to the DOM
+        function appendLogToDOM(entry) {
+            const entryDiv = document.createElement('div');
+            entryDiv.className = 'log-entry';
+            // Human readable time using toLocaleString()
+            const humanTime = new Date(entry.time).toLocaleString();
+            entryDiv.innerHTML = `
+                <span class="timestamp">[${humanTime}]</span>
+                <span class="source">${entry.from}</span> :
+                <span class="data">${escapeHtml(entry.data)}</span>
+            `;
+            logsDiv.appendChild(entryDiv);
+        }
+
+        // Escape HTML to prevent XSS
+        function escapeHtml(text) {
+            return String(text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // Save logs array to localStorage (trim to MAX_LOGS)
+        function saveLogs() {
+            if (logs.length > MAX_LOGS) {
+                logs = logs.slice(-MAX_LOGS); // keep last 100
+            }
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+        }
+
+        // Add a new log entry
+        function addLog(entry) {
+            logs.push(entry);
+            // Trim if exceeded (but let's do after save)
+            if (logs.length > MAX_LOGS) {
+                logs = logs.slice(-MAX_LOGS);
+                // Re-render all because we removed oldest
+                renderAllLogs();
+            } else {
+                // Just append the new one to DOM
+                appendLogToDOM(entry);
+                logsDiv.scrollTop = logsDiv.scrollHeight;
+            }
+            saveLogs();
+        }
+
+        // Clear all logs
+        function clearLogs() {
+            logs = [];
+            localStorage.removeItem(STORAGE_KEY);
+            logsDiv.innerHTML = 'All logs cleared.';
+        }
+
+        // Real-time event from server
+        socket.on('udp-log', (entry) => {
+            addLog(entry);
+        });
+
+        // Clear button listener
+        clearBtn.addEventListener('click', () => {
+            clearLogs();
+        });
+
+        // Initial render from stored logs
+        renderAllLogs();
+    </script>
+</body>
+</html>
